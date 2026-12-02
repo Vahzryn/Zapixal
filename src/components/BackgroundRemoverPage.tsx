@@ -10,6 +10,7 @@ import {
   Maximize2, HardDrive, ShieldCheck, Zap, Cpu
 } from 'lucide-react';
 import { formatBytes } from '../lib/utils';
+import { downloadBlob, downloadUrl } from '../lib/fileSystemAccess';
 import { 
   removeBackground, 
   recompositeCutout,
@@ -307,12 +308,11 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
     const extension = result.format;
     const fileName = `${baseName}-no-bg.${extension}`;
     
-    const a = document.createElement('a');
-    a.href = result.previewUrl;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    if (result.blob) {
+      downloadBlob(result.blob, fileName);
+    } else if (result.previewUrl) {
+      downloadUrl(result.previewUrl, fileName);
+    }
   };
 
   // Comparison Slider Pointer / Touch Move Handler

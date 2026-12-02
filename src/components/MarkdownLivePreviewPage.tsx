@@ -12,6 +12,7 @@ import {
   MarkdownPreset,
 } from '../lib/markdownEngine';
 import { SeoRouteData } from '../lib/seoEngine';
+import { downloadBlob } from '../lib/fileSystemAccess';
 import { SeoGuideContent } from './Converter/SeoGuideContent';
 import { ValuePropsSection } from './Converter/ValuePropsSection';
 import {
@@ -184,28 +185,14 @@ export const MarkdownLivePreviewPage: React.FC<MarkdownLivePreviewPageProps> = (
   // Download Markdown file (.md)
   const handleDownloadMarkdown = () => {
     const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'document.md';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, 'document.md');
   };
 
   // Download Standalone Styled HTML file (.html)
   const handleDownloadHtml = () => {
     const fullHtml = generateStandaloneHtmlDocument(renderedHtml, 'Markdown Export - Zapixal');
     const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'document.html';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, 'document.html');
   };
 
   // File Upload Handler

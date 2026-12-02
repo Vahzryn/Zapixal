@@ -34,6 +34,7 @@ import {
   SAMPLE_JSON_ARRAY
 } from '../lib/csvConverter';
 import { SeoRouteData } from '../lib/seoEngine';
+import { downloadBlob } from '../lib/fileSystemAccess';
 
 interface CsvToJsonPageProps {
   seoData?: SeoRouteData;
@@ -223,14 +224,8 @@ export default function CsvToJsonPage({ seoData, onNavigate }: CsvToJsonPageProp
     const blob = new Blob([conversionResult.jsonString], {
       type: isJson ? 'application/json;charset=utf-8;' : 'text/csv;charset=utf-8;'
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = isJson ? `converted_${Date.now()}.json` : `converted_${Date.now()}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const filename = isJson ? `converted_${Date.now()}.json` : `converted_${Date.now()}.csv`;
+    downloadBlob(blob, filename);
   };
 
   // Handle Mode Swap

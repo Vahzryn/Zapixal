@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useCallback } from 'react';
 import { SeoRouteData } from '../lib/seoEngine';
+import { downloadBlob } from '../lib/fileSystemAccess';
 import { SeoGuideContent } from './Converter/SeoGuideContent';
 import { ValuePropsSection } from './Converter/ValuePropsSection';
 import {
@@ -188,14 +189,7 @@ export function TextDiffPage({ seoData, onNavigate }: TextDiffPageProps) {
   const handleDownloadPatch = useCallback(() => {
     if (!diffResult.unifiedPatchText) return;
     const blob = new Blob([diffResult.unifiedPatchText], { type: 'text/x-diff;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `text-comparison-${Date.now()}.diff`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `text-comparison-${Date.now()}.diff`);
   }, [diffResult.unifiedPatchText]);
 
   // Load Presets

@@ -9,6 +9,7 @@ import {
   Code,
   Image as ImageIcon
 } from 'lucide-react';
+import { downloadDataUrl } from '../lib/fileSystemAccess';
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -180,14 +181,14 @@ export function Base64ToImageDecoder({ onNavigate }: Base64ToImageDecoderProps) 
             </div>
 
             <div className="flex justify-end pt-2">
-              <a
-                href={imgSrc}
-                download={`decoded-image.${mimeType.split('/')[1] || 'png'}`}
+              <button
+                type="button"
+                onClick={() => downloadDataUrl(imgSrc, `decoded-image.${mimeType.split('/')[1] || 'png'}`)}
                 className="w-full sm:w-auto flex items-center justify-center gap-2.5 py-3 px-6 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] rounded-xl shadow-sm transition-smooth cursor-pointer"
               >
                 <Download className="w-5 h-5" />
                 <span>Download image</span>
-              </a>
+              </button>
             </div>
           </div>
         )}

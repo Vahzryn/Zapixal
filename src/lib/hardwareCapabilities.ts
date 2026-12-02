@@ -145,6 +145,51 @@ export function getBatchThresholds(tier: 'LOW' | 'MID' | 'HIGH'): BatchThreshold
   }
 }
 
+const ZIP_BUDGET_LOW_BYTES = 75 * 1024 * 1024;
+const ZIP_BUDGET_MID_BYTES = 150 * 1024 * 1024;
+const ZIP_BUDGET_HIGH_BYTES = 500 * 1024 * 1024;
+
+/**
+ * Computes a conservative single-ZIP chunk size budget based on hardware tier
+ * and confirmed device memory. Prevents JSZip memory amplification from
+ * exceeding safe browser limits, especially on Safari/iOS where deviceMemory
+ * is unavailable.
+ */
+export function getSafeZipChunkBytes(hw: HardwareConfig): number {
+  const isBrowser = typeof navigator !== 'undefined';
+  const rawMemory = isBrowser ? (navigator as any).deviceMemory : undefined;
+  const hasConfirmedMemory = typeof rawMemory === 'number' && Number.isFinite(rawMemory) && rawMemory > 0;
+
+  let effectiveTier: 'LOW' | 'MID' | 'HIGH' = hw.tier;
+
+  if (!hasConfirmedMemory) {
+    // Without confirmed deviceMemory (e.g. iOS Safari, Firefox), never classify as HIGH for ZIP sizing
+    if (effectiveTier === 'HIGH') {
+      effectiveTier = 'MID';
+    }
+  } else {
+    if (rawMemory <= MEMORY_LOW_THRESHOLD) {
+      effectiveTier = 'LOW';
+    } else if (rawMemory < MEMORY_HIGH_THRESHOLD && effectiveTier === 'HIGH') {
+      effectiveTier = 'MID';
+    }
+  }
+
+  let tierCapBytes = ZIP_BUDGET_MID_BYTES;
+  if (effectiveTier === 'LOW') {
+    tierCapBytes = ZIP_BUDGET_LOW_BYTES;
+  } else if (effectiveTier === 'HIGH') {
+    tierCapBytes = ZIP_BUDGET_HIGH_BYTES;
+  }
+
+  const thresholds = getBatchThresholds(effectiveTier);
+  const memoryBudget = estimateDeviceMemoryBudget(hw);
+  // Allow ~3x transient memory headroom for resident blobs + JSZip buffers + output Blob
+  const memoryDerivedCap = Math.floor(memoryBudget.safeWorkingBytes / 3);
+
+  return Math.min(tierCapBytes, thresholds.optimalBatchBytes, memoryDerivedCap);
+}
+
 export function getMaxMegapixels(tier: 'LOW' | 'MID' | 'HIGH'): number {
   switch (tier) {
     case 'LOW':

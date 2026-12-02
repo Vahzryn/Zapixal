@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { SeoRouteData } from '../lib/seoEngine';
+import { downloadBlob } from '../lib/fileSystemAccess';
 import {
   decodeJwt,
   verifyHmacSignature,
@@ -127,12 +128,7 @@ export const JwtDecoderPage: React.FC<JwtDecoderPageProps> = ({ seoData, onNavig
   const handleDownloadPayload = () => {
     if (!decoded.payload) return;
     const blob = new Blob([JSON.stringify(decoded.payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `jwt-payload-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `jwt-payload-${Date.now()}.json`);
   };
 
   // Clear all states cleanly

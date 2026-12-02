@@ -26,6 +26,7 @@ import {
   RenderedPdfPage
 } from '../lib/pdfProcessor';
 import { isPdfFile } from '../lib/utils';
+import { downloadBlob, downloadUrl } from '../lib/fileSystemAccess';
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -340,12 +341,11 @@ export function PdfToJpgConverter({ onNavigate }: PdfToJpgConverterProps) {
 
   // Single file download
   const handleDownloadSinglePage = (pageResult: RenderedPdfPage) => {
-    const link = document.createElement('a');
-    link.href = pageResult.dataUrl;
-    link.download = pageResult.filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    if (pageResult.blob) {
+      downloadBlob(pageResult.blob, pageResult.filename);
+    } else if (pageResult.dataUrl) {
+      downloadUrl(pageResult.dataUrl, pageResult.filename);
+    }
   };
 
   // Bulk ZIP Download
@@ -367,13 +367,7 @@ export function PdfToJpgConverter({ onNavigate }: PdfToJpgConverterProps) {
         setZipProgress(Math.floor(metadata.percent));
       });
 
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(zipBlob);
-      link.download = `${folderName}_jpg_pages.zip`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      downloadBlob(zipBlob, `${folderName}_jpg_pages.zip`);
     } catch (err: any) {
       setErrorMessage(`Failed to create ZIP package: ${err.message || 'Unknown error'}`);
     } finally {

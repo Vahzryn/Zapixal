@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { SeoRouteData } from '../lib/seoEngine';
+import { downloadBlob } from '../lib/fileSystemAccess';
 import { SeoGuideContent } from './Converter/SeoGuideContent';
 import {
   Code,
@@ -293,14 +294,7 @@ export function JsonFormatterPage({ seoData, onNavigate }: JsonFormatterPageProp
   const handleDownload = () => {
     if (!parseResult.valid || !formattedOutput) return;
     const blob = new Blob([formattedOutput], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'formatted.json';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, 'formatted.json');
   };
 
   const handleAutoRepair = () => {

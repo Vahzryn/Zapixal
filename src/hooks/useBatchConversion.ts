@@ -1,9 +1,9 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { ImageFileItem, ConversionSettings, TargetFormat } from '../types';
-import { detectHardwareCapabilities, checkBatteryThrottling, getBatchThresholds, estimateDeviceMemoryBudget, estimateConversionMemoryCost, estimateProcessingWorkload } from '../lib/hardwareCapabilities';
+import { detectHardwareCapabilities, checkBatteryThrottling, getBatchThresholds, getSafeZipChunkBytes, estimateDeviceMemoryBudget, estimateConversionMemoryCost, estimateProcessingWorkload } from '../lib/hardwareCapabilities';
 import { formatBytes, formatOutputFilename, getExtensionFromMime, getEffectiveTargetFormat, isSupportedImageFile, isHeicOrHeifFile } from '../lib/utils';
 import { safeRandomUUID } from '../lib/capabilities';
-import { saveFilesToDirectory, downloadBlob } from '../lib/fileSystemAccess';
+import { saveFilesToDirectory, downloadBlob, downloadUrl } from '../lib/fileSystemAccess';
 
 interface UseBatchConversionProps {
   settings: ConversionSettings;
@@ -639,17 +639,17 @@ export function useBatchConversion({ settings, setSettings }: UseBatchConversion
   }, []);
 
   const handleDownloadSingle = useCallback(async (file: ImageFileItem) => {
-    if (!file.blob || !file.convertedUrl) return;
-    const a = document.createElement('a');
-    a.href = file.convertedUrl;
+    if (!file.blob && !file.convertedUrl) return;
     
     const currentFiles = filesRef.current;
     const idx = currentFiles.findIndex(f => f.id === file.id);
     const finalName = formatOutputFilename(file, idx !== -1 ? idx : 0, settings);
-    a.download = finalName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    
+    if (file.blob) {
+      downloadBlob(file.blob, finalName);
+    } else if (file.convertedUrl) {
+      downloadUrl(file.convertedUrl, finalName);
+    }
 
     // Release raw JPEG intermediate data after single download
     if (file.pdfImageData) {
@@ -709,7 +709,6 @@ export function useBatchConversion({ settings, setSettings }: UseBatchConversion
     }
 
     const hw = detectHardwareCapabilities();
-    const thresholds = getBatchThresholds(hw.tier);
 
     // Helper function for formatting filenames uniquely
     const getFormattedName = (file: ImageFileItem, i: number, usedNames: Set<string>) => {
@@ -785,9 +784,7 @@ export function useBatchConversion({ settings, setSettings }: UseBatchConversion
     }
 
     // Chunked ZIP export strategy with hardware memory guard
-    const zipSizeBudget = hw.tier === 'LOW'
-      ? Math.min(thresholds.optimalBatchBytes, 25 * 1024 * 1024)
-      : (hw.tier === 'MID' ? Math.min(thresholds.optimalBatchBytes, 75 * 1024 * 1024) : thresholds.optimalBatchBytes);
+    const zipSizeBudget = getSafeZipChunkBytes(hw);
 
     const zipChunks: ImageFileItem[][] = [];
     let currentChunk: ImageFileItem[] = [];
