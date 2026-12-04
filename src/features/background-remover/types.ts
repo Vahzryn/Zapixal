@@ -4,6 +4,50 @@ export type DevicePerformanceTier = 'high' | 'balanced' | 'constrained';
 export type ExecutionBackend = 'webgpu' | 'wasm';
 export type BackgroundMode = 'transparent' | 'color' | 'blur';
 export type BgTargetFormat = TargetFormat;
+export type BgModelQuality = 'standard' | 'hq';
+
+export interface BgModelConfig {
+  quality: BgModelQuality;
+  modelId: string;
+  name: string;
+  shortLabel: string;
+  dtype: 'fp32' | 'fp16';
+  approxSizeLabel: string;
+  expectedBytes: number;
+  minInferenceResolution: number;
+  licenseName: string;
+  licenseUrl: string;
+  postprocess: 'probability' | 'sigmoid';
+}
+
+export const BG_MODEL_CONFIGS: Record<BgModelQuality, BgModelConfig> = {
+  standard: {
+    quality: 'standard',
+    modelId: 'BritishWerewolf/U-2-Netp',
+    name: 'U²-NetP',
+    shortLabel: 'Standard (Fast)',
+    dtype: 'fp32',
+    approxSizeLabel: '~4.6 MB',
+    expectedBytes: 4_575_687,
+    minInferenceResolution: 320,
+    licenseName: 'Apache 2.0',
+    licenseUrl: 'https://huggingface.co/BritishWerewolf/U-2-Netp',
+    postprocess: 'probability',
+  },
+  hq: {
+    quality: 'hq',
+    modelId: 'h143N/birefnet-lite-512-chunked',
+    name: 'BiRefNet Lite 512',
+    shortLabel: 'High Quality',
+    dtype: 'fp16',
+    approxSizeLabel: '~96 MB',
+    expectedBytes: 100_426_675,
+    minInferenceResolution: 512,
+    licenseName: 'MIT',
+    licenseUrl: 'https://huggingface.co/h143N/birefnet-lite-512-chunked/blob/main/LICENSE',
+    postprocess: 'sigmoid',
+  },
+};
 
 export interface DeviceInferenceProfile {
   tier: DevicePerformanceTier;
@@ -35,6 +79,7 @@ export interface BgRemovalOptions {
   watermarkText?: string;
   overrideResolution?: number;
   overrideBackend?: ExecutionBackend;
+  modelQuality?: BgModelQuality;
 }
 
 export type BgRemovalStage = 
@@ -64,6 +109,7 @@ export interface SegmentationMaskData {
   maskHeight: number;
   inferenceResolution: number;
   backendUsed: ExecutionBackend;
+  modelQuality?: BgModelQuality;
   inferenceTimeMs: number;
 }
 
@@ -77,6 +123,7 @@ export interface BgRemovalResult {
   format: TargetFormat;
   sizeBytes: number;
   backendUsed: ExecutionBackend;
+  modelQuality?: BgModelQuality;
   inferenceTimeMs: number;
   totalTimeMs: number;
   maskData: {
@@ -91,7 +138,7 @@ export interface WorkerInitMessage {
   type: 'INIT';
   operationId: string;
   backend?: ExecutionBackend;
-  modelId?: string;
+  modelQuality?: BgModelQuality;
 }
 
 export interface WorkerInferMessage {
@@ -102,6 +149,7 @@ export interface WorkerInferMessage {
   targetWidth: number;
   targetHeight: number;
   backend?: ExecutionBackend;
+  modelQuality?: BgModelQuality;
 }
 
 export interface WorkerCancelMessage {

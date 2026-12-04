@@ -6,14 +6,16 @@ import { AdSlot } from './AdSlot';
 import { 
   Upload, Download, RefreshCw, AlertTriangle, Loader2, 
   Layers, Palette, SlidersHorizontal, ChevronDown, 
-  ChevronUp, Sparkles, Check, Image as ImageIcon, ArrowLeftRight,
-  Maximize2, HardDrive, ShieldCheck, Zap, Cpu
+  ChevronUp, Sparkles, ArrowLeftRight,
+  Maximize2, HardDrive, Info
 } from 'lucide-react';
 import { formatBytes } from '../lib/utils';
 import { downloadBlob, downloadUrl } from '../lib/fileSystemAccess';
 import { 
   removeBackground, 
   recompositeCutout,
+  BG_MODEL_CONFIGS,
+  BgModelQuality,
   BgRemovalOptions,
   BgRemovalProgress,
   BgRemovalResult,
@@ -51,6 +53,7 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
   const [dragActive, setDragActive] = useState(false);
 
   // Settings
+  const [modelQuality, setModelQuality] = useState<BgModelQuality>('standard');
   const [backgroundMode, setBackgroundMode] = useState<BackgroundMode>('transparent');
   const [backgroundColor, setBackgroundColor] = useState<string>('#ffffff');
   const [featherRadius, setFeatherRadius] = useState<number>(0);
@@ -61,6 +64,7 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
   const [resizeHeight, setResizeHeight] = useState<number | undefined>(undefined);
   const [activePreset, setActivePreset] = useState<QuickPreset>('default');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showQualityInfo, setShowQualityInfo] = useState(false);
 
   // Comparison Slider State
   const [sliderPosition, setSliderPosition] = useState(50);
@@ -112,7 +116,9 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
     setErrorMessage(null);
     setIsProcessing(true);
 
+    const activeModelQuality = customOptions?.modelQuality ?? modelQuality;
     const removalOpts: BgRemovalOptions = {
+      modelQuality: activeModelQuality,
       backgroundMode: customOptions?.backgroundMode ?? backgroundMode,
       backgroundColor: customOptions?.backgroundColor ?? backgroundColor,
       featherRadius: customOptions?.featherRadius ?? featherRadius,
@@ -127,8 +133,12 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
       } : undefined,
     };
 
-    // FAST PATH: If we already have the segmentation mask cached for this exact file, recomposite in <20ms
-    if (result?.maskData?.rawBuffer && fileToProcess === selectedFile) {
+    // FAST PATH: If we already have the segmentation mask cached for this exact file and model, recomposite in <20ms
+    if (
+      result?.maskData?.rawBuffer &&
+      fileToProcess === selectedFile &&
+      (result.modelQuality ?? 'standard') === activeModelQuality
+    ) {
       try {
         const res = await recompositeCutout(
           fileToProcess,
@@ -196,7 +206,7 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
       setIsProcessing(false);
       setProgressState(null);
     }
-  }, [backgroundMode, backgroundColor, featherRadius, targetFormat, quality, targetMaxKB, resizeWidth, resizeHeight, result, selectedFile]);
+  }, [modelQuality, backgroundMode, backgroundColor, featherRadius, targetFormat, quality, targetMaxKB, resizeWidth, resizeHeight, result, selectedFile]);
 
   // File Select Handler
   const handleFileSelect = (files: FileList | File[]) => {
@@ -352,17 +362,17 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
       )}
 
       {/* Hero Header */}
-      <div className="text-center max-w-xl mx-auto space-y-1 mb-1 sm:mb-2">
-        <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">
-          Background Remover
+      <div className="text-center max-w-xl mx-auto space-y-1.5 mb-2">
+        <h1 className="text-2xl sm:text-3xl font-semibold text-zinc-900 dark:text-slate-100 tracking-tight">
+          Remove image background
         </h1>
-        <p className="text-zinc-600 dark:text-zinc-400 text-xs sm:text-sm leading-relaxed">
-          Remove image backgrounds instantly in your browser. Private, free, and runs entirely on your device.
+        <p className="text-zinc-600 dark:text-slate-400 text-sm leading-relaxed">
+          Remove backgrounds automatically in your browser. Your photos stay on your device.
         </p>
       </div>
 
       {/* Main Card */}
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3.5 sm:p-5 shadow-2xs space-y-4">
+      <div className="bg-white dark:bg-[#0d1117] border border-zinc-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-5 shadow-2xs space-y-4">
         
         {/* ========================================================= */}
         {/* STATE 1: UPLOAD DROPZONE                                  */}
@@ -379,10 +389,10 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
               }
             }}
             onClick={() => fileInputRef.current?.click()}
-            className={`border-2 border-dashed rounded-2xl py-10 sm:py-14 px-6 text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-3 min-h-[180px] sm:min-h-[220px] ${
+            className={`border-2 border-dashed rounded-2xl py-10 sm:py-14 px-6 text-center transition-colors cursor-pointer flex flex-col items-center justify-center gap-3 min-h-[180px] sm:min-h-[220px] ${
               dragActive 
-                ? 'border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/30 ring-2 ring-indigo-500/20' 
-                : 'border-zinc-300 dark:border-zinc-700 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30'
+                ? 'border-indigo-600 dark:border-indigo-400 bg-indigo-50/50 dark:bg-indigo-950/30 ring-2 ring-indigo-500/20' 
+                : 'border-zinc-300 dark:border-slate-700/80 hover:border-indigo-400 dark:hover:border-indigo-500/70 hover:bg-zinc-50/50 dark:hover:bg-slate-900/60'
             }`}
           >
             <input 
@@ -392,20 +402,20 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
               className="hidden" 
               onChange={(e) => e.target.files && handleFileSelect(e.target.files)}
             />
-            <div className="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-800/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shadow-2xs">
+            <div className="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/60 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
               <Upload className="w-6 h-6" />
             </div>
             <div className="space-y-1">
-              <p className="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-100">
+              <p className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-slate-100">
                 Click to upload, drag and drop, or <span className="text-indigo-600 dark:text-indigo-400">paste</span>
               </p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="text-xs text-zinc-500 dark:text-slate-400">
                 PNG, JPG, WebP, AVIF, HEIC • Runs 100% locally on your device
               </p>
-              <div className="pt-1.5 hidden sm:flex items-center justify-center gap-1 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                <kbd className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 font-mono text-[10px] text-zinc-600 dark:text-zinc-400">Ctrl+V</kbd>
+              <div className="pt-1.5 hidden sm:flex items-center justify-center gap-1 text-[11px] font-medium text-zinc-400 dark:text-slate-500">
+                <kbd className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-slate-800/90 border border-zinc-200 dark:border-slate-700 font-mono text-[10px] text-zinc-600 dark:text-slate-300">Ctrl+V</kbd>
                 <span>or</span>
-                <kbd className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 font-mono text-[10px] text-zinc-600 dark:text-zinc-400">⌘+V</kbd>
+                <kbd className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-slate-800/90 border border-zinc-200 dark:border-slate-700 font-mono text-[10px] text-zinc-600 dark:text-slate-300">⌘+V</kbd>
                 <span>to paste image</span>
               </div>
             </div>
@@ -418,114 +428,145 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
         {selectedFile && !result && !isProcessing && (
           <div className="space-y-5 animate-in fade-in duration-200">
             {/* Image Preview & Meta */}
-            <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 bg-zinc-50 dark:bg-zinc-800/40 rounded-xl border border-zinc-200 dark:border-zinc-800">
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg overflow-hidden bg-zinc-200 dark:bg-zinc-800 shrink-0 flex items-center justify-center border border-zinc-200 dark:border-zinc-700 shadow-2xs">
+            <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 bg-zinc-50 dark:bg-slate-900/70 rounded-xl border border-zinc-200 dark:border-slate-800">
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg overflow-hidden bg-zinc-200 dark:bg-slate-800 shrink-0 flex items-center justify-center border border-zinc-200 dark:border-slate-700">
                 {originalPreviewUrl && (
                   <img 
                     src={originalPreviewUrl} 
-                    alt="Preview" 
+                    alt="Selected image preview" 
                     className="w-full h-full object-cover" 
                   />
                 )}
               </div>
-              <div className="flex-1 min-w-0 text-center sm:text-left space-y-1">
-                <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+              <div className="flex-1 min-w-0 text-center sm:text-left space-y-0.5">
+                <p className="text-sm font-medium text-zinc-900 dark:text-slate-100 truncate">
                   {selectedFile.name}
                 </p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  {formatBytes(selectedFile.size)} • Ready for studio-quality background removal
+                <p className="text-xs text-zinc-500 dark:text-slate-400">
+                  {formatBytes(selectedFile.size)}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleReset}
-                className="px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg transition-colors cursor-pointer shadow-2xs"
+                className="px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-slate-200 hover:text-zinc-900 dark:hover:text-white bg-white dark:bg-slate-800 hover:bg-zinc-100 dark:hover:bg-slate-700/80 border border-zinc-200 dark:border-slate-700 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60"
               >
-                Change Image
+                Change image
               </button>
             </div>
 
-            {/* Reassuring Privacy & Setup Info Banner */}
-            <div className="flex flex-col sm:grid sm:grid-cols-2 gap-2 sm:gap-2.5 p-2.5 sm:p-3 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/40 text-xs">
-              <div className="flex items-center gap-2 text-indigo-950 dark:text-indigo-200">
-                <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                <div>
-                  <span className="font-semibold">100% Private & Local</span>
-                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5 hidden sm:block">
-                    Your photo is processed directly on your device. Zero server uploads.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 text-indigo-950 dark:text-indigo-200">
-                <Zap className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                <div>
-                  <span className="font-semibold">Cached AI Model (~40 MB)</span>
-                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5 hidden sm:block">
-                    Downloads once on first click and stays cached for instant future use.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Quick Presets (Optional) */}
+            {/* Simple Quality Selector with accessible Info Tooltip */}
             <div className="space-y-2">
-              <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                Output Background Preset:
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { id: 'default', label: 'Transparent' },
-                  { id: 'product', label: 'Product (White)' },
-                  { id: 'portrait', label: 'Portrait' },
-                  { id: 'profile', label: 'Profile Photo' },
-                  { id: 'sticker', label: 'Sticker Cutout' },
-                ].map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => applyPreset(preset.id as QuickPreset)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer border ${
-                      activePreset === preset.id
-                        ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
-                        : 'bg-zinc-50 dark:bg-zinc-800/60 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700'
-                    }`}
+              <div className="flex items-center gap-1.5 relative">
+                <span className="text-xs font-medium text-zinc-700 dark:text-slate-300">
+                  Quality
+                </span>
+                <button
+                  type="button"
+                  aria-label="About quality modes and local processing"
+                  aria-expanded={showQualityInfo}
+                  onMouseEnter={() => setShowQualityInfo(true)}
+                  onMouseLeave={() => setShowQualityInfo(false)}
+                  onFocus={() => setShowQualityInfo(true)}
+                  onBlur={() => setShowQualityInfo(false)}
+                  onClick={() => setShowQualityInfo((prev) => !prev)}
+                  className="p-0.5 rounded-full text-zinc-400 dark:text-slate-400 hover:text-zinc-600 dark:hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer"
+                >
+                  <Info className="w-3.5 h-3.5" />
+                </button>
+                {showQualityInfo && (
+                  <div
+                    role="tooltip"
+                    className="absolute left-0 top-6 z-30 w-72 sm:w-80 p-3 rounded-xl bg-zinc-900 text-zinc-100 dark:bg-slate-900 dark:text-slate-100 border border-zinc-700 dark:border-slate-700 shadow-lg text-[11px] leading-relaxed"
                   >
-                    {preset.label}
-                  </button>
-                ))}
+                    <p>
+                      Everything runs locally in your browser with zero uploads. Models download once and stay cached when browser storage permits.
+                    </p>
+                    <p className="mt-1.5 text-zinc-300 dark:text-slate-300">
+                      Fast uses U²-NetP (Apache 2.0, ~4.6 MB). High quality uses BiRefNet Lite 512 (MIT, ~96 MiB / ~100 MB).
+                    </p>
+                  </div>
+                )}
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setModelQuality('standard')}
+                  className={`p-3 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${
+                    modelQuality === 'standard'
+                      ? 'bg-indigo-50/70 dark:bg-indigo-950/40 border-indigo-500 dark:border-indigo-500/80'
+                      : 'bg-white dark:bg-slate-900/60 border-zinc-200 dark:border-slate-800 hover:bg-zinc-50 dark:hover:bg-slate-800/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-zinc-900 dark:text-slate-100">
+                      Fast
+                    </span>
+                    <span className="text-[11px] text-zinc-500 dark:text-slate-400">
+                      ~4.6 MB first use
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-500 dark:text-slate-400 mt-1">
+                    Quick cutouts for everyday photos and objects.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setModelQuality('hq')}
+                  className={`p-3 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${
+                    modelQuality === 'hq'
+                      ? 'bg-indigo-50/70 dark:bg-indigo-950/40 border-indigo-500 dark:border-indigo-500/80'
+                      : 'bg-white dark:bg-slate-900/60 border-zinc-200 dark:border-slate-800 hover:bg-zinc-50 dark:hover:bg-slate-800/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-zinc-900 dark:text-slate-100">
+                      High quality
+                    </span>
+                    <span className="text-[11px] text-zinc-500 dark:text-slate-400">
+                      ~96 MB first use
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-500 dark:text-slate-400 mt-1">
+                    Best for fine hair, portraits, and detailed edges.
+                  </p>
+                </button>
+              </div>
+
+              {modelQuality === 'hq' && (
+                <p className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 rounded-lg px-3 py-2">
+                  High quality downloads ~96 MB (~100 MB) on first use and saves it in your browser for future visits.
+                </p>
+              )}
             </div>
 
-            {/* Obvious One-Click Action Button */}
+            {/* Primary Action Button */}
             <button
               type="button"
               onClick={() => runRemoval(selectedFile)}
-              className="w-full py-3.5 px-4 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-sm font-semibold rounded-xl shadow-sm hover:shadow transition-all cursor-pointer flex items-center justify-center gap-2 group"
+              className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-sm font-medium rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/70"
             >
-              <Sparkles className="w-4 h-4 transition-transform group-hover:scale-110" />
-              <span>Remove Background</span>
+              <Sparkles className="w-4 h-4" />
+              <span>Remove background</span>
             </button>
           </div>
         )}
 
         {/* ========================================================= */}
-        {/* STATE 3: PROCESSING STATE (Clear Progress & Transparency) */}
+        {/* STATE 3: PROCESSING STATE (Simple Progress & Cancel)      */}
         {/* ========================================================= */}
         {isProcessing && (
-          <div className="py-8 sm:py-12 px-4 flex flex-col items-center justify-center space-y-5 max-w-md mx-auto text-center animate-in fade-in duration-200">
-            <div className="relative">
-              <div className="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800/80 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shadow-sm">
-                <Loader2 className="w-7 h-7 animate-spin" />
-              </div>
-              <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-xs">
-                <Cpu className="w-3 h-3" />
-              </div>
+          <div className="py-10 sm:py-12 px-4 flex flex-col items-center justify-center space-y-5 max-w-md mx-auto text-center animate-in fade-in duration-200">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+              <Loader2 className="w-6 h-6 animate-spin" />
             </div>
 
             <div className="space-y-2.5 w-full">
-              <div className="flex items-center justify-between text-xs font-semibold">
-                <span className="text-zinc-900 dark:text-zinc-100 truncate pr-2">
-                  {progressState?.message || 'Processing background removal...'}
+              <div className="flex items-center justify-between text-xs font-medium">
+                <span className="text-zinc-900 dark:text-slate-100 truncate pr-2">
+                  {progressState?.message || 'Removing background…'}
                 </span>
                 <span className="text-indigo-600 dark:text-indigo-400 font-mono shrink-0">
                   {Math.round(progressState?.progress || 10)}%
@@ -533,21 +574,20 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
               </div>
 
               {/* Progress Bar */}
-              <div className="w-full bg-zinc-100 dark:bg-zinc-800 rounded-full h-2.5 overflow-hidden p-0.5 border border-zinc-200 dark:border-zinc-700">
+              <div className="w-full bg-zinc-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
                 <div 
-                  className="bg-linear-to-r from-indigo-500 to-indigo-600 h-full rounded-full transition-all duration-300 ease-out shadow-xs"
+                  className="bg-indigo-600 dark:bg-indigo-500 h-full rounded-full transition-all duration-300 ease-out"
                   style={{ width: `${Math.max(6, progressState?.progress || 10)}%` }}
                 />
               </div>
 
-              {/* MB Loaded metrics during download stage */}
               {progressState?.bytesLoaded !== undefined && progressState?.bytesTotal !== undefined && progressState.bytesTotal > 0 ? (
-                <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                <p className="text-xs text-zinc-500 dark:text-slate-400">
                   {formatBytes(progressState.bytesLoaded)} of {formatBytes(progressState.bytesTotal)} downloaded
                 </p>
               ) : (
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                  Executing directly on GPU/WASM • Cached for instant next run
+                <p className="text-xs text-zinc-500 dark:text-slate-400">
+                  Processing locally on your device…
                 </p>
               )}
             </div>
@@ -555,7 +595,7 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
             <button
               type="button"
               onClick={handleCancel}
-              className="px-4 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 rounded-lg transition-colors cursor-pointer shadow-2xs"
+              className="px-4 py-1.5 text-xs font-medium text-zinc-700 dark:text-slate-200 hover:text-zinc-900 dark:hover:text-white bg-zinc-100 dark:bg-slate-800 hover:bg-zinc-200 dark:hover:bg-slate-700 border border-transparent dark:border-slate-700 rounded-lg transition-colors cursor-pointer"
             >
               Cancel
             </button>
@@ -574,7 +614,9 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
                   {selectedFile.name}
                 </span>
                 <span className="hidden xs:block">•</span>
-                <span className="text-zinc-500">{result.width}×{result.height}px • {formatBytes(result.sizeBytes)}</span>
+                <span className="text-zinc-500">
+                  {result.width}×{result.height}px • {formatBytes(result.sizeBytes)} • {(result.modelQuality || 'standard') === 'hq' ? 'High quality' : 'Fast'}
+                </span>
               </div>
 
               {/* View Mode Toggle */}
@@ -805,7 +847,7 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
               <button
                 type="button"
                 onClick={handleDownload}
-                className="w-full sm:flex-1 py-3 px-4 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-sm font-semibold rounded-xl shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
+                className="w-full sm:flex-1 py-3 px-4 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-sm font-medium rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/70"
               >
                 <Download className="w-4 h-4" />
                 <span>Download {result.format.toUpperCase()} ({formatBytes(result.sizeBytes)})</span>
@@ -813,11 +855,28 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
 
               <button
                 type="button"
+                onClick={() => {
+                  const nextQuality: BgModelQuality = (result.modelQuality || modelQuality) === 'standard' ? 'hq' : 'standard';
+                  setModelQuality(nextQuality);
+                  runRemoval(selectedFile, { modelQuality: nextQuality });
+                }}
+                className="w-full sm:w-auto py-3 px-4 bg-zinc-100 dark:bg-slate-800/90 hover:bg-zinc-200 dark:hover:bg-slate-700/90 border border-transparent dark:border-slate-700 text-zinc-800 dark:text-slate-200 text-sm font-medium rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <span>
+                  {(result.modelQuality || modelQuality) === 'standard'
+                    ? 'Try High quality (~96 MB)'
+                    : 'Use Fast'}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleReset}
-                className="w-full sm:w-auto py-3 px-4 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-sm font-medium rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                className="w-full sm:w-auto py-3 px-4 bg-zinc-100 dark:bg-slate-800/90 hover:bg-zinc-200 dark:hover:bg-slate-700/90 border border-transparent dark:border-slate-700 text-zinc-800 dark:text-slate-200 text-sm font-medium rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <RefreshCw className="w-4 h-4" />
-                <span>New file</span>
+                <span>New image</span>
               </button>
             </div>
 
@@ -1051,6 +1110,29 @@ export function BackgroundRemoverPage({ seoData, onNavigate }: BackgroundRemover
           </div>
         )}
       </div>
+
+      {/* Model Attribution & Licensing Notice */}
+      <p className="text-[11px] text-center text-zinc-500 dark:text-zinc-400 px-2">
+        Powered locally in-browser by{' '}
+        <a
+          href="https://huggingface.co/BritishWerewolf/U-2-Netp"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline hover:text-zinc-700 dark:hover:text-zinc-200"
+        >
+          U²-NetP
+        </a>{' '}
+        (Apache 2.0) and optional{' '}
+        <a
+          href="https://huggingface.co/h143N/birefnet-lite-512-chunked"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline hover:text-zinc-700 dark:hover:text-zinc-200"
+        >
+          BiRefNet Lite 512
+        </a>{' '}
+        (MIT, © ZhengPeng / Studio Ludens V.O.F.). No images leave your device.
+      </p>
 
       {/* Ad Slot: Reserved privacy-friendly ad placement after primary interaction/result */}
       <AdSlot placement="tool-result" />

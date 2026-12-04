@@ -1,4 +1,6 @@
 import {
+  BgModelQuality,
+  BG_MODEL_CONFIGS,
   BgRemovalOptions,
   BgRemovalProgress,
   BgRemovalResult,
@@ -59,7 +61,7 @@ export async function removeBackground(
     operationId,
     stage: 'preprocessing',
     progress: 2,
-    message: 'Analyzing and decoding image...',
+    message: 'Preparing image…',
   });
 
   // 1. Get adaptive device inference profile
@@ -86,8 +88,14 @@ export async function removeBackground(
     profile.maxSourceResolution
   );
 
+  const modelQuality: BgModelQuality = options.modelQuality || 'standard';
+  const modelConfig = BG_MODEL_CONFIGS[modelQuality];
+
   // 4. Create an inference-sized ImageBitmap for worker tensor input
-  const inferenceResolution = options.overrideResolution || profile.inferenceResolution;
+  const inferenceResolution = Math.max(
+    modelConfig.minInferenceResolution,
+    options.overrideResolution || profile.inferenceResolution
+  );
   const aspect = safeWidth / safeHeight;
   let inferWidth = inferenceResolution;
   let inferHeight = inferenceResolution;
@@ -127,7 +135,8 @@ export async function removeBackground(
       inferHeight,
       options.overrideBackend || profile.preferredBackend,
       onProgress,
-      signal
+      signal,
+      modelQuality
     );
   } catch (err) {
     URL.revokeObjectURL(objectUrl);
@@ -149,7 +158,7 @@ export async function removeBackground(
     operationId,
     stage: 'compositing',
     progress: 92,
-    message: 'Compositing final high-resolution cutout...',
+    message: 'Preparing your download…',
   });
 
   // 6. Composite the alpha mask with the full resolution source image & downstream transformations
@@ -191,6 +200,7 @@ export async function removeBackground(
     format: finalFormat,
     sizeBytes: blob.size,
     backendUsed: maskData.backendUsed,
+    modelQuality,
     inferenceTimeMs: maskData.inferenceTimeMs,
     totalTimeMs,
     maskData: {
@@ -238,6 +248,7 @@ export async function recompositeCutout(
   existingResultMeta?: {
     operationId: string;
     backendUsed: any;
+    modelQuality?: BgModelQuality;
     inferenceTimeMs: number;
   }
 ): Promise<BgRemovalResult> {
@@ -276,6 +287,7 @@ export async function recompositeCutout(
       format: finalFormat,
       sizeBytes: blob.size,
       backendUsed: existingResultMeta?.backendUsed || 'webgpu',
+      modelQuality: existingResultMeta?.modelQuality,
       inferenceTimeMs: existingResultMeta?.inferenceTimeMs || 0,
       totalTimeMs,
       maskData: {

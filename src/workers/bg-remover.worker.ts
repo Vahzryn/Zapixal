@@ -1,17 +1,19 @@
-import type {
-  WorkerInboundMessage,
-  WorkerOutboundMessage,
-  ExecutionBackend,
+import {
+  BG_MODEL_CONFIGS,
+  type BgModelQuality,
+  type WorkerInboundMessage,
+  type WorkerOutboundMessage,
+  type ExecutionBackend,
 } from '../features/background-remover/types';
-
-// Model definition (RMBG-1.4 is state-of-the-art for fine hair and product boundaries)
-const DEFAULT_MODEL_ID = 'briaai/RMBG-1.4';
 
 let modelInstance: any = null;
 let processorInstance: any = null;
 let currentLoadedBackend: ExecutionBackend | null = null;
+let currentLoadedModelId: string | null = null;
 let currentActiveOperationId: string | null = null;
 let isCancelled = false;
+const failedWebGpuModels = new Set<string>();
+let inFlightLoad: { key: string; promise: Promise<any> } | null = null;
 
 /**
  * Detects WebAssembly SIMD support by validating a minimal SIMD magic bytes probe.
@@ -44,40 +46,82 @@ function createTimeout(ms: number, label: string): Promise<never> {
 }
 
 /**
- * Lazily loads transformers.js and instantiates the segmentation pipeline.
- * Includes chunked/resilient loading for constrained mobile devices (e.g., Galaxy A35).
+ * Checks whether the WebGPU adapter supports enough storage buffers per shader stage
+ * for the given model (BiRefNet Lite 512 requires >= 17).
+ */
+async function checkWebGpuModelSupport(minStorageBuffers: number): Promise<boolean> {
+  try {
+    const gpu = typeof navigator !== 'undefined' ? (navigator as any).gpu : undefined;
+    if (!gpu || typeof gpu.requestAdapter !== 'function') return false;
+    const adapter = await gpu.requestAdapter();
+    if (!adapter?.limits) return false;
+    const maxBuffers = adapter.limits.maxStorageBuffersPerShaderStage ?? 0;
+    return maxBuffers >= minStorageBuffers;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Lazily loads transformers.js and instantiates the requested segmentation model.
+ * Supports U²-NetP (default fast) and BiRefNet Lite 512 FP16 (optional HQ).
  */
 async function loadSegmentationModel(
   backend: ExecutionBackend = 'webgpu',
-  modelId: string = DEFAULT_MODEL_ID,
+  modelQuality: BgModelQuality = 'standard',
   operationId: string
-): Promise<{ model: any; processor: any; backendUsed: ExecutionBackend }> {
-  if (modelInstance && processorInstance && currentLoadedBackend === backend) {
-    return { model: modelInstance, processor: processorInstance, backendUsed: backend };
-  }
+): Promise<{ model: any; processor: any; backendUsed: ExecutionBackend; config: (typeof BG_MODEL_CONFIGS)[BgModelQuality] }> {
+  const config = BG_MODEL_CONFIGS[modelQuality] || BG_MODEL_CONFIGS.standard;
+  let effectiveBackend: ExecutionBackend =
+    backend === 'webgpu' && failedWebGpuModels.has(config.modelId) ? 'wasm' : backend;
 
-  // Dispose previous instance if backend switched
-  if (modelInstance) {
-    try {
-      if (typeof modelInstance.dispose === 'function') {
-        await modelInstance.dispose();
-      }
-    } catch {
-      // Ignore disposal errors
+  if (effectiveBackend === 'webgpu' && modelQuality === 'hq') {
+    const supportsBiRefNetWebGpu = await checkWebGpuModelSupport(17);
+    if (!supportsBiRefNetWebGpu) {
+      failedWebGpuModels.add(config.modelId);
+      effectiveBackend = 'wasm';
     }
-    modelInstance = null;
-    processorInstance = null;
   }
 
-  postResponse({
-    type: 'PROGRESS',
-    operationId,
-    stage: 'downloading-model',
-    progress: 5,
-    message: 'Preparing AI background removal model...',
-  });
+  if (
+    modelInstance &&
+    processorInstance &&
+    currentLoadedBackend === effectiveBackend &&
+    currentLoadedModelId === config.modelId
+  ) {
+    return { model: modelInstance, processor: processorInstance, backendUsed: effectiveBackend, config };
+  }
 
-  const { AutoModel, AutoProcessor, env } = await import('@huggingface/transformers');
+  const loadKey = `${config.modelId}:${effectiveBackend}`;
+  if (inFlightLoad && inFlightLoad.key === loadKey) {
+    return inFlightLoad.promise;
+  }
+
+  const loadPromise = (async () => {
+    // Dispose previous instance if backend or model switched
+    if (modelInstance) {
+      try {
+        if (typeof modelInstance.dispose === 'function') {
+          await modelInstance.dispose();
+        }
+      } catch {
+        // Ignore disposal errors
+      }
+      modelInstance = null;
+      processorInstance = null;
+      currentLoadedModelId = null;
+      currentLoadedBackend = null;
+    }
+
+    postResponse({
+      type: 'PROGRESS',
+      operationId,
+      stage: 'downloading-model',
+      progress: 5,
+      message: 'Downloading model for first use…',
+    });
+
+  const { AutoModel, AutoImageProcessor, env } = await import('@huggingface/transformers');
 
   // Detect mobile context for conservative threading
   const isMobile = typeof self !== 'undefined' &&
@@ -91,13 +135,13 @@ async function loadSegmentationModel(
   env.useBrowserCache = true;
 
   // Guard WASM thread and environment configuration
+  const hasCrossOriginIsolation =
+    typeof self !== 'undefined' && (self as any).crossOriginIsolated === true;
   try {
     if (env.backends?.onnx?.wasm) {
-      // Disable SharedArrayBuffer-dependent proxy mode on mobile (SAB not guaranteed without COOP/COEP headers)
-      if (isMobile) {
+      // Multi-threaded WASM requires SharedArrayBuffer (crossOriginIsolated) and SIMD
+      if (isMobile || !hasSimd || !hasCrossOriginIsolation) {
         (env.backends.onnx.wasm as any).proxy = false;
-        (env.backends.onnx.wasm as any).numThreads = 1;
-      } else if (!hasSimd) {
         (env.backends.onnx.wasm as any).numThreads = 1;
       } else {
         (env.backends.onnx.wasm as any).numThreads = Math.min(
@@ -120,7 +164,7 @@ async function loadSegmentationModel(
       const fileName = p.file || 'model_weights';
       fileProgressMap.set(fileName, {
         loaded: p.loaded || 0,
-        total: p.total || (43 * 1024 * 1024),
+        total: p.total || config.expectedBytes,
         percent: p.progress,
       });
 
@@ -132,7 +176,7 @@ async function loadSegmentationModel(
       }
 
       if (totalExpected === 0) {
-        totalExpected = 43 * 1024 * 1024;
+        totalExpected = config.expectedBytes;
       }
 
       const globalPct = Math.min(100, Math.max(0, Math.round((totalLoaded / totalExpected) * 100)));
@@ -146,7 +190,7 @@ async function loadSegmentationModel(
           operationId,
           stage: 'downloading-model',
           progress: scaledUiPct,
-          message: `Downloading AI model (${globalPct}%)...`,
+          message: `Downloading model for first use (${globalPct}%)…`,
           bytesLoaded: totalLoaded,
           bytesTotal: totalExpected,
         });
@@ -157,19 +201,19 @@ async function loadSegmentationModel(
         operationId,
         stage: 'initializing-backend',
         progress: 75,
-        message: `Initializing ${backend === 'webgpu' ? 'WebGPU' : 'WASM'} acceleration...`,
+        message: 'Preparing background removal…',
       });
     }
   };
 
-  let actualBackend = backend;
+  let actualBackend = effectiveBackend;
   let model: any = null;
   let processor: any = null;
 
-  // Load processor with its own error context
+  // Load image processor with its own error context
   try {
     processor = await Promise.race([
-      AutoProcessor.from_pretrained(modelId, { progress_callback: progressCallback }),
+      AutoImageProcessor.from_pretrained(config.modelId, { progress_callback: progressCallback }),
       createTimeout(90_000, 'Processor download'),
     ]);
   } catch (procErr: any) {
@@ -182,6 +226,8 @@ async function loadSegmentationModel(
     throw new Error(friendlyMsg);
   }
 
+  const modelTimeoutMs = modelQuality === 'hq' ? 180_000 : 120_000;
+
   // Helper: attempt model load with a specific device
   async function attemptModelLoad(device: 'webgpu' | 'wasm', label: string): Promise<any> {
     postResponse({
@@ -189,49 +235,51 @@ async function loadSegmentationModel(
       operationId,
       stage: 'initializing-backend',
       progress: 78,
-      message: `Initializing ${label} backend...`,
+      message: 'Preparing background removal…',
     });
     return Promise.race([
-      AutoModel.from_pretrained(modelId, {
+      AutoModel.from_pretrained(config.modelId, {
         device,
+        dtype: config.dtype,
         progress_callback: progressCallback,
       }),
-      createTimeout(120_000, `${label} model initialization`),
+      createTimeout(modelTimeoutMs, `${label} model initialization`),
     ]);
   }
 
   // Primary attempt
   try {
     model = await attemptModelLoad(
-      backend === 'webgpu' ? 'webgpu' : 'wasm',
-      backend === 'webgpu' ? 'WebGPU' : 'WASM'
+      effectiveBackend === 'webgpu' ? 'webgpu' : 'wasm',
+      effectiveBackend === 'webgpu' ? 'WebGPU' : 'WASM'
     );
-    actualBackend = backend;
+    actualBackend = effectiveBackend;
   } catch (primaryErr: any) {
     const primaryMsg = primaryErr?.message || String(primaryErr);
-    console.warn(`[bg-remover] Primary backend (${backend}) failed:`, primaryMsg);
+    console.warn(`[bg-remover] Primary backend (${effectiveBackend}) failed:`, primaryMsg);
 
     // First fallback: switch to WASM if WebGPU failed
-    if (backend === 'webgpu') {
+    if (effectiveBackend === 'webgpu') {
+      failedWebGpuModels.add(config.modelId);
       postResponse({
         type: 'PROGRESS',
         operationId,
         stage: 'initializing-backend',
         progress: 78,
-        message: 'WebGPU unavailable, switching to WASM fallback...',
+        message: 'Preparing background removal…',
       });
       try {
         model = await attemptModelLoad('wasm', 'WASM');
         actualBackend = 'wasm';
       } catch (wasmErr: any) {
-        // Second fallback: single-threaded WASM (for Galaxy A35-class devices)
+        // Second fallback: single-threaded WASM (for constrained devices)
         console.warn('[bg-remover] Multi-threaded WASM failed, trying single-threaded:', wasmErr?.message);
         postResponse({
           type: 'PROGRESS',
           operationId,
           stage: 'initializing-backend',
           progress: 79,
-          message: 'Applying single-threaded fallback for this device...',
+          message: 'Preparing background removal…',
         });
         try {
           if (env.backends?.onnx?.wasm) {
@@ -245,9 +293,9 @@ async function loadSegmentationModel(
           const friendlyMsg = rawMsg.includes('timed out')
             ? rawMsg
             : rawMsg.includes('Failed to fetch') || rawMsg.includes('NetworkError')
-            ? 'Unable to download AI model weights. Please check your internet connection and try again.'
+            ? 'Unable to download the model. Please check your internet connection and try again.'
             : rawMsg.includes('memory') || rawMsg.includes('OOM') || rawMsg.includes('allocation')
-            ? 'Not enough device memory to load the AI model. Try closing other browser tabs and retry.'
+            ? 'Not enough device memory to run this model. Try Fast mode or close other browser tabs and retry.'
             : `Failed to load background removal model: ${rawMsg}`;
           throw new Error(friendlyMsg);
         }
@@ -260,7 +308,7 @@ async function loadSegmentationModel(
         operationId,
         stage: 'initializing-backend',
         progress: 79,
-        message: 'Applying single-threaded fallback for this device...',
+        message: 'Preparing background removal…',
       });
       try {
         if (env.backends?.onnx?.wasm) {
@@ -274,9 +322,9 @@ async function loadSegmentationModel(
         const friendlyMsg = rawMsg.includes('timed out')
           ? rawMsg
           : rawMsg.includes('Failed to fetch') || rawMsg.includes('NetworkError')
-          ? 'Unable to download AI model weights. Please check your internet connection and try again.'
+          ? 'Unable to download the model. Please check your internet connection and try again.'
           : rawMsg.includes('memory') || rawMsg.includes('OOM') || rawMsg.includes('allocation')
-          ? 'Not enough device memory to load the AI model. Try closing other browser tabs and retry.'
+          ? 'Not enough device memory to run this model. Try Fast mode or close other browser tabs and retry.'
           : `Failed to load background removal model: ${rawMsg}`;
         throw new Error(friendlyMsg);
       }
@@ -286,8 +334,19 @@ async function loadSegmentationModel(
   modelInstance = model;
   processorInstance = processor;
   currentLoadedBackend = actualBackend;
+  currentLoadedModelId = config.modelId;
 
-  return { model, processor, backendUsed: actualBackend };
+  return { model, processor, backendUsed: actualBackend, config };
+  })();
+
+  inFlightLoad = { key: loadKey, promise: loadPromise };
+  try {
+    return await loadPromise;
+  } finally {
+    if (inFlightLoad?.promise === loadPromise) {
+      inFlightLoad = null;
+    }
+  }
 }
 
 /**
@@ -298,25 +357,30 @@ async function runInference(
   targetWidth: number,
   targetHeight: number,
   backend: ExecutionBackend = 'webgpu',
+  modelQuality: BgModelQuality = 'standard',
   operationId: string
 ) {
   currentActiveOperationId = operationId;
   isCancelled = false;
 
-  const startTime = performance.now();
-
-  const { model, processor, backendUsed } = await loadSegmentationModel(backend, DEFAULT_MODEL_ID, operationId);
+  const { model, processor, backendUsed, config } = await loadSegmentationModel(
+    backend,
+    modelQuality,
+    operationId
+  );
 
   if (isCancelled || currentActiveOperationId !== operationId) {
     return;
   }
+
+  const inferStartTime = performance.now();
 
   postResponse({
     type: 'PROGRESS',
     operationId,
     stage: 'inferring',
     progress: 85,
-    message: 'Computing subject cutout & alpha matte...',
+    message: 'Removing background…',
   });
 
   const { RawImage } = await import('@huggingface/transformers');
@@ -361,8 +425,69 @@ async function runInference(
     return;
   }
 
-  // Run model inference
-  const { output } = await model(imageInputs);
+  let activeModel = model;
+  let activeBackend = backendUsed;
+
+  // Run model inference using the ONNX session's declared input tensor name
+  let inputName = activeModel.sessions?.model?.inputNames?.[0] || 'pixel_values';
+  let outputs: Record<string, any>;
+  try {
+    outputs = await activeModel({ [inputName]: imageInputs.pixel_values });
+  } catch (inferErr: any) {
+    const errMsg = inferErr?.message || String(inferErr);
+    if (activeBackend === 'webgpu' && !isCancelled && currentActiveOperationId === operationId) {
+      failedWebGpuModels.add(config.modelId);
+      console.warn('[bg-remover] WebGPU inference failed, falling back to WASM:', errMsg);
+      postResponse({
+        type: 'PROGRESS',
+        operationId,
+        stage: 'initializing-backend',
+        progress: 80,
+        message: 'Preparing background removal…',
+      });
+
+      // Dispose WebGPU session before loading WASM session (reuses cached model weights)
+      try {
+        if (typeof activeModel.dispose === 'function') {
+          await activeModel.dispose();
+        }
+      } catch {
+        // Ignore disposal errors
+      }
+      modelInstance = null;
+      processorInstance = null;
+      currentLoadedBackend = null;
+      currentLoadedModelId = null;
+
+      let wasmLoaded;
+      try {
+        wasmLoaded = await loadSegmentationModel('wasm', modelQuality, operationId);
+      } catch (wasmLoadErr: any) {
+        throw new Error(wasmLoadErr?.message || 'Fallback processing failed to initialize.');
+      }
+      if (isCancelled || currentActiveOperationId !== operationId) {
+        return;
+      }
+      activeModel = wasmLoaded.model;
+      activeBackend = wasmLoaded.backendUsed;
+      inputName = activeModel.sessions?.model?.inputNames?.[0] || 'pixel_values';
+
+      postResponse({
+        type: 'PROGRESS',
+        operationId,
+        stage: 'inferring',
+        progress: 85,
+        message: 'Removing background…',
+      });
+      try {
+        outputs = await activeModel({ [inputName]: imageInputs.pixel_values });
+      } catch (wasmInferErr: any) {
+        throw new Error(wasmInferErr?.message || 'Background removal failed during fallback processing.');
+      }
+    } else {
+      throw inferErr;
+    }
+  }
 
   if (isCancelled || currentActiveOperationId !== operationId) {
     return;
@@ -373,14 +498,42 @@ async function runInference(
     operationId,
     stage: 'compositing',
     progress: 95,
-    message: 'Extracting high-precision alpha mask...',
+    message: 'Preparing your download…',
   });
 
-  // Output mask processing
-  // output is [1, 1, H, W] probability tensor
-  const maskRaw = await RawImage.fromTensor(output[0].mul(255).to('uint8')).resize(targetWidth, targetHeight);
+  // Output mask processing:
+  // - U²-NetP outputs '1959' [1, 1, 320, 320] probabilities in [0, 1] with bottom/right padding
+  // - BiRefNet Lite 512 outputs 'output_image' [1, 1, 512, 512] raw logits requiring sigmoid
+  const outputName = activeModel.sessions?.model?.outputNames?.[0] || Object.keys(outputs)[0];
+  const maskTensor = outputs[outputName];
+  const [, , outH, outW] = maskTensor.dims;
+  const rawMaskData = maskTensor.data as Float32Array;
 
-  const inferenceTimeMs = Math.round(performance.now() - startTime);
+  let cropH = outH;
+  let cropW = outW;
+  const reshaped = imageInputs.reshaped_input_sizes?.[0];
+  if (reshaped && reshaped[0] > 0 && reshaped[1] > 0 && reshaped[0] <= outH && reshaped[1] <= outW) {
+    cropH = reshaped[0];
+    cropW = reshaped[1];
+  }
+
+  const maskBytes = new Uint8Array(cropW * cropH);
+  const useSigmoid = config.postprocess === 'sigmoid';
+  for (let y = 0; y < cropH; y++) {
+    const srcRowOffset = y * outW;
+    const dstRowOffset = y * cropW;
+    for (let x = 0; x < cropW; x++) {
+      let val = rawMaskData[srcRowOffset + x];
+      if (useSigmoid) {
+        val = 1 / (1 + Math.exp(-val));
+      }
+      maskBytes[dstRowOffset + x] = Math.max(0, Math.min(255, Math.round(val * 255)));
+    }
+  }
+
+  const maskRaw = await new RawImage(maskBytes, cropW, cropH, 1).resize(targetWidth, targetHeight);
+
+  const inferenceTimeMs = Math.round(performance.now() - inferStartTime);
 
   // Extract raw mask byte buffer
   // maskRaw.data is Uint8ClampedArray / Uint8Array representing grayscale pixels
@@ -397,7 +550,7 @@ async function runInference(
       maskBuffer,
       maskWidth: targetWidth,
       maskHeight: targetHeight,
-      backendUsed,
+      backendUsed: activeBackend,
       inferenceTimeMs,
     },
     [maskBuffer] // Transferable ArrayBuffer
@@ -422,7 +575,7 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
       try {
         currentActiveOperationId = msg.operationId;
         isCancelled = false;
-        await loadSegmentationModel(msg.backend || 'webgpu', msg.modelId || DEFAULT_MODEL_ID, msg.operationId);
+        await loadSegmentationModel(msg.backend || 'webgpu', msg.modelQuality || 'standard', msg.operationId);
         postResponse({
           type: 'PROGRESS',
           operationId: msg.operationId,
@@ -457,6 +610,7 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
           msg.targetWidth,
           msg.targetHeight,
           msg.backend || 'webgpu',
+          msg.modelQuality || 'standard',
           msg.operationId
         );
       } catch (err: any) {
@@ -492,6 +646,7 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
         processorInstance = null;
       }
       currentLoadedBackend = null;
+      currentLoadedModelId = null;
       break;
     }
   }

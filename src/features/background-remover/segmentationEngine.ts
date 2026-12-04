@@ -1,5 +1,6 @@
 import {
   ExecutionBackend,
+  BgModelQuality,
   BgRemovalProgress,
   SegmentationMaskData,
   WorkerInboundMessage,
@@ -14,7 +15,8 @@ export interface ISegmentationEngine {
     targetHeight: number,
     backend?: ExecutionBackend,
     onProgress?: (progress: BgRemovalProgress) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    modelQuality?: BgModelQuality
   ): Promise<SegmentationMaskData>;
   cancelCurrent(): void;
   dispose(): void;
@@ -106,7 +108,8 @@ class SegmentationEngineImpl implements ISegmentationEngine {
     targetHeight: number,
     backend?: ExecutionBackend,
     onProgress?: (progress: BgRemovalProgress) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    modelQuality: BgModelQuality = 'standard'
   ): Promise<SegmentationMaskData> {
     // Increment monotonic operation ID
     this.currentOperationId += 1;
@@ -166,6 +169,7 @@ class SegmentationEngineImpl implements ISegmentationEngine {
         targetWidth,
         targetHeight,
         backend: resolvedBackend,
+        modelQuality,
       };
 
       if (isBitmap) {

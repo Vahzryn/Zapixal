@@ -29,8 +29,8 @@ export function getBackgroundRemoverContent(): RouteEditorialContent {
         'Yes. Zapixal detects your device and selects an optimal inference path \u2014 WebGPU on capable phones, or single-threaded WASM on constrained devices like the Galaxy A35. Processing may take 15\u201330 seconds more on older phones.'
       ),
       makeFaq(
-        'What AI model powers the background removal?',
-        'Zapixal uses RMBG-1.4 by BRIA AI, a state-of-the-art segmentation model optimized for fine hair detail, product boundaries, and portrait cutouts. The model weights (~40 MB) are downloaded once and cached in your browser.'
+        'What AI models power the background removal?',
+        'Zapixal uses U\u00b2-NetP (Apache 2.0, ~4.6 MB) as its fast default model for quick everyday cutouts, and optionally offers BiRefNet Lite 512 (MIT, ~96 MB) in High Quality mode for fine hair, portraits, and complex edges.'
       ),
       makeFaq(
         'Can I download transparent PNG or WebP cutouts?',
@@ -38,7 +38,7 @@ export function getBackgroundRemoverContent(): RouteEditorialContent {
       ),
       makeFaq(
         'Why does first-run take longer?',
-        'The AI model weights (~40 MB) are downloaded from a CDN on first use and then cached by your browser. Subsequent runs are instant with zero additional downloads.'
+        'The selected AI model weights (~4.6 MB for Standard U\u00b2-NetP, or ~96 MB for High Quality BiRefNet Lite 512) are downloaded once from a CDN on first use and cached in your browser. Subsequent runs reuse the cached model with zero extra downloads.'
       ),
     ],
   };

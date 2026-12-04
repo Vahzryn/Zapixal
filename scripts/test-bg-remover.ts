@@ -3,7 +3,7 @@ import { clampSafeDimensions } from '../src/features/background-remover/deviceCa
 import { getCutoutFileName, createImageFileItemFromBgResult } from '../src/features/background-remover/bgRemoverController';
 import { TOOL_REGISTRY } from '../src/lib/toolRegistry';
 import { PSEO_ROUTES_LIST } from '../src/lib/seo/routes';
-import { BgRemovalResult } from '../src/features/background-remover/types';
+import { BgRemovalResult, BG_MODEL_CONFIGS } from '../src/features/background-remover/types';
 import { parseSeoRoute, PAGE_IMPORTS } from '../src/lib/seo/meta';
 
 console.log('====================================================');
@@ -122,6 +122,20 @@ await runTest('Converts BgRemovalResult into standard ImageFileItem representati
   assert.equal(fileItem.dimensions?.height, 600);
   assert.equal(fileItem.status, 'pending');
   assert.equal(fileItem.previewUrl, 'blob:http://localhost/123');
+});
+
+// 10. Dual-model configuration verification
+await runTest('BG_MODEL_CONFIGS defines U-2-Netp (Apache 2.0) and BiRefNet Lite 512 (MIT)', () => {
+  assert.equal(BG_MODEL_CONFIGS.standard.modelId, 'BritishWerewolf/U-2-Netp');
+  assert.equal(BG_MODEL_CONFIGS.standard.dtype, 'fp32');
+  assert.equal(BG_MODEL_CONFIGS.standard.postprocess, 'probability');
+  assert.equal(BG_MODEL_CONFIGS.standard.licenseName, 'Apache 2.0');
+
+  assert.equal(BG_MODEL_CONFIGS.hq.modelId, 'h143N/birefnet-lite-512-chunked');
+  assert.equal(BG_MODEL_CONFIGS.hq.dtype, 'fp16');
+  assert.equal(BG_MODEL_CONFIGS.hq.postprocess, 'sigmoid');
+  assert.equal(BG_MODEL_CONFIGS.hq.licenseName, 'MIT');
+  assert.ok(BG_MODEL_CONFIGS.hq.minInferenceResolution >= 512);
 });
 
 console.log(`\n====================================================`);
